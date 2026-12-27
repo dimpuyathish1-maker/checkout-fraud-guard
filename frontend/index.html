@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FraudGuard AI — Checkout Guard & Anomaly Detection</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">FG</div>
+        <div>
+          <h1>FraudGuard AI</h1>
+          <p class="subtitle">API-Backed Checkout Guard · Rules + Isolation Forest + Supervised ML</p>
+        </div>
+      </div>
+      <div class="status-group">
+        <span class="pill pill-muted" id="engineStatus">Engine: Connecting...</span>
+        <span class="pill pill-info" id="modelWeights">Weights: 40% Rules · 25% Unsupervised · 35% ML</span>
+      </div>
+    </header>
+
+    <!-- KPI Strip -->
+    <section class="kpi-grid" aria-label="Summary metrics">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Scored</span>
+        <span class="kpi-value" id="kpiTotal">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Approved</span>
+        <span class="kpi-value text-approve" id="kpiApproved">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Flagged for Review</span>
+        <span class="kpi-value text-review" id="kpiReviewed">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Blocked</span>
+        <span class="kpi-value text-block" id="kpiBlocked">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Avg Risk Score</span>
+        <span class="kpi-value" id="kpiAvgRisk">0.0</span>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="stream" role="tab" aria-selected="true">Simulated Live Stream</button>
+      <button class="tab" data-tab="batch" role="tab" aria-selected="false">CSV Batch Upload</button>
+      <button class="tab" data-tab="single" role="tab" aria-selected="false">Single Transaction Form</button>
+    </nav>
+
+    <!-- Tab 1: Live Stream -->
+    <section class="tab-panel active" id="panel-stream">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>Real-Time Checkout Stream</h2>
+            <p class="muted">Continuously scores simulated checkout events through the 3-layer hybrid engine. Click any row to inspect why it fired.</p>
+          </div>
+          <div class="controls">
+            <button class="btn btn-primary" id="btnToggleStream">Start Stream</button>
+            <button class="btn btn-secondary" id="btnInjectFraud">Inject Fraud</button>
+            <button class="btn btn-secondary" id="btnInjectLegit">Inject Legit</button>
+            <button class="btn btn-ghost" id="btnClearStream">Clear</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="riskChart" width="960" height="190"></canvas>
+          <div class="chart-legend">
+            <span><i class="dot dot-approve"></i> Approve (&lt;40)</span>
+            <span><i class="dot dot-review"></i> Review (40–69)</span>
+            <span><i class="dot dot-block"></i> Block (≥70)</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Txn ID</th>
+                <th>Merchant / MCC</th>
+                <th>Amount</th>
+                <th>Geo</th>
+                <th>Rules / Anomaly / ML</th>
+                <th>Risk Score</th>
+                <th>Decision</th>
+                <th>Primary Reason</th>
+              </tr>
+            </thead>
+            <tbody id="streamTableBody">
+              <tr class="empty-row"><td colspan="8">Click <strong>Start Stream</strong> or inject a transaction to begin live scoring.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: CSV Batch Upload -->
+    <section class="tab-panel" id="panel-batch">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>CSV Batch Scoring</h2>
+            <p class="muted">Upload a CSV of checkout transactions to score up to 1,000 rows, sorted by highest risk first.</p>
+          </div>
+          <div class="controls">
+            <a class="btn btn-secondary" href="/api/sample-csv" download>Download Sample CSV</a>
+            <button class="btn btn-ghost" id="btnExportCsv" disabled>Export Scored CSV</button>
+          </div>
+        </div>
+
+        <label class="dropzone" id="csvDropzone" for="csvFileInput">
+          <input type="file" id="csvFileInput" accept=".csv" hidden />
+          <div class="dropzone-content">
+            <strong>Drop a .csv file here</strong> or click to browse
+            <span class="muted">Supports columns: transaction_id, merchant_category, amount, user_avg_amount, tx_count_1h, distance_from_home_km, billing_country, ip_country, avs_mismatch, cvv_mismatch, etc.</span>
+          </div>
+        </label>
+
+        <div class="batch-meta hidden" id="batchMeta">
+          <span id="batchSummaryText"></span>
+          <div class="filter-group">
+            <button class="chip active" data-filter="ALL">All</button>
+            <button class="chip" data-filter="BLOCK">Block</button>
+            <button class="chip" data-filter="REVIEW">Review</button>
+            <button class="chip" data-filter="APPROVE">Approve</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Txn ID</th>
+                <th>Merchant / MCC</th>
+                <th>Amount</th>
+                <th>Geo</th>
+                <th>Rules / Anomaly / ML</th>
+                <th>Risk Score</th>
+                <th>Decision</th>
+                <th>Primary Reason</th>
+              </tr>
+            </thead>
+            <tbody id="batchTableBody">
+              <tr class="empty-row"><td colspan="8">No batch uploaded yet. Download the sample CSV above to test instantly.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Single Transaction Form -->
+    <section class="tab-panel" id="panel-single">
+      <div class="single-grid">
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>Single Transaction Check</h2>
+              <p class="muted">Test checkout guard policies on an individual payment request.</p>
+            </div>
+            <div class="controls">
+              <button class="btn btn-secondary btn-sm" id="presetLegit">Normal</button>
+              <button class="btn btn-secondary btn-sm" id="presetReview">Review</button>
+              <button class="btn btn-secondary btn-sm" id="presetFraud">Fraud</button>
+            </div>
+          </div>
+
+          <form id="singleForm" class="tx-form">
+            <div class="form-grid">
+              <label>Merchant Category
+                <select name="merchant_category">
+                  <option value="retail">retail</option>
+                  <option value="groceries">groceries</option>
+                  <option value="dining">dining</option>
+                  <option value="saas">saas</option>
+                  <option value="electronics">electronics</option>
+                  <option value="travel">travel</option>
+                  <option value="gift_cards">gift_cards (high-risk)</option>
+                  <option value="crypto">crypto (high-risk)</option>
+                  <option value="wire_transfer">wire_transfer (high-risk)</option>
+                  <option value="gambling">gambling (high-risk)</option>
+                  <option value="luxury_resale">luxury_resale (high-risk)</option>
+                </select>
+              </label>
+              <label>Amount (USD)
+                <input type="number" step="0.01" name="amount" value="120.00" required />
+              </label>
+              <label>User Avg Amount (USD)
+                <input type="number" step="0.01" name="user_avg_amount" value="80.00" required />
+              </label>
+              <label>Txns in Last 1h
+                <input type="number" name="tx_count_1h" value="1" min="0" required />
+              </label>
+              <label>Txns in Last 24h
+                <input type="number" name="tx_count_24h" value="3" min="0" required />
+              </label>
+              <label>Distance from Home (km)
+                <input type="number" step="0.1" name="distance_from_home_km" value="12.0" min="0" required />
+              </label>
+              <label>Hour of Day (0–23 UTC)
+                <input type="number" name="hour_of_day" value="14" min="0" max="23" required />
+              </label>
+              <label>Device Age (days)
+                <input type="number" step="0.1" name="device_age_days" value="90" min="0" required />
+              </label>
+              <label>Account Age (days)
+                <input type="number" step="0.1" name="account_age_days" value="365" min="0" required />
+              </label>
+              <label>Billing Country
+                <input type="text" name="billing_country" value="US" maxlength="2" required />
+              </label>
+              <label>IP Country
+                <input type="text" name="ip_country" value="US" maxlength="2" required />
+              </label>
+              <label>Failed Attempts (1h)
+                <input type="number" name="failed_attempts_1h" value="0" min="0" required />
+              </label>
+            </div>
+
+            <div class="checkbox-row">
+              <label class="checkbox-pill"><input type="checkbox" name="avs_mismatch" /> AVS Address Mismatch</label>
+              <label class="checkbox-pill"><input type="checkbox" name="cvv_mismatch" /> CVV Verification Failed</label>
+              <label class="checkbox-pill"><input type="checkbox" name="is_disposable_email" /> Disposable Email</label>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">Score Transaction</button>
+          </form>
+        </div>
+
+        <div class="panel-card" id="singleResultCard">
+          <h2>Decision Preview</h2>
+          <div id="singleResultContent" class="empty-state">
+            Submit the form to evaluate a transaction and inspect its rule triggers, anomaly score, and ML probability.
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Explainability Drawer -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="drawer hidden" id="detailDrawer" aria-label="Transaction explanation">
+    <div class="drawer-header">
+      <div>
+        <span class="muted" id="drawerTxId">TX-0000</span>
+        <h2 id="drawerTitle">Inspection Details</h2>
+      </div>
+      <button class="btn btn-ghost" id="btnCloseDrawer" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
